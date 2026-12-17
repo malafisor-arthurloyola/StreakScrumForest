@@ -95,6 +95,9 @@ Outras ações no site publicado:
 - **Trocar códigos** (`ACCESS_CODE`, `ADMIN_CODE`, `SECRET_KEY`): aba **Web** > *WSGI configuration file* > editar > salvar > **Reload**.
   Trocar o `SECRET_KEY` ou o `ACCESS_CODE` desloga todo mundo.
 - **Baixar uma cópia do banco do servidor:** entre como administrador e abra `https://SEUUSUARIO.pythonanywhere.com/admin/baixar-banco`.
+- **Exportar os dados em CSV (só leitura):** no console Bash, `cd ~/StreakScrumForest && python scripts/exportar_retro.py ~/dados/strikes.db ~/retro-export`.
+  O script copia o banco em modo somente leitura e gera presença por dia, planta por sprint, sementes por pessoa,
+  extrato de sementes e números do time por sprint (separador `;`, abre direto no Excel; `--virgula` para o Google Planilhas).
 - **Restaurar um backup:** pare o site (aba Web > Disable), copie o backup por cima do banco
   (`cp ~/dados/backups/<arquivo>.db ~/dados/strikes.db`), depois **Enable** e **Reload**.
 - **Manter no ar:** a cada ~3 meses, aba **Web** > botão para estender a validade do app gratuito.
