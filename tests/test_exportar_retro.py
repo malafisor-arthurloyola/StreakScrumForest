@@ -46,7 +46,7 @@ class TestExportarRetro(unittest.TestCase):
 
     def test_gera_os_cinco_csvs(self):
         for nome in ("presenca_por_dia", "planta_por_sprint", "sementes_por_pessoa",
-                     "sementes_extrato", "time_por_sprint"):
+                     "sementes_extrato", "time_por_sprint", "destaques_por_pessoa"):
             self.assertTrue((self.saida / f"{nome}.csv").is_file(), nome)
 
     def test_planta_nunca_encolhe_entre_sprints(self):
@@ -78,6 +78,17 @@ class TestExportarRetro(unittest.TestCase):
                 tot[r["pessoa"]] = tot.get(r["pessoa"], 0) + int(r["valor"])
         for r in _ler(self.saida / "sementes_por_pessoa.csv"):
             self.assertEqual(tot.get(r["pessoa"], 0), int(r["ganhas_total"]), r["pessoa"])
+
+    def test_um_destaque_para_cada_pessoa_sem_ranking(self):
+        linhas = _ler(self.saida / "destaques_por_pessoa.csv")
+        pessoas = [r["pessoa"] for r in _ler(self.saida / "sementes_por_pessoa.csv")]
+        self.assertEqual(sorted(r["pessoa"] for r in linhas), sorted(pessoas))
+        self.assertEqual([r["pessoa"] for r in linhas], sorted((r["pessoa"] for r in linhas), key=str.lower))
+        for r in linhas:
+            self.assertTrue(r["destaque"].strip(), r["pessoa"])
+            texto = (r["destaque"] + r["outros_destaques"]).lower()
+            for proibido in ("mais que", "lugar", "ranking", "melhor que", "pior", "o maior", "a maior"):
+                self.assertNotIn(proibido, texto)
 
 
 if __name__ == "__main__":

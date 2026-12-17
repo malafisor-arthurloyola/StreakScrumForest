@@ -24,6 +24,8 @@ use --virgula para separar por virgula, como no Google Planilhas):
     sementes_por_pessoa.csv ganhas, gastas e saldo de cada pessoa, no total e por sprint
     sementes_extrato.csv    cada ganho e cada compra, com data, sprint e motivo
     time_por_sprint.csv     numeros do time inteiro por sprint (presencas, dias cheios, plantas)
+    destaques_por_pessoa.csv um destaque proprio para cada pessoa (sem ranking: ordem alfabetica,
+                            e o texto fala so da pessoa, nunca de quem ficou atras)
 
 Os numeros saem das mesmas funcoes do site (app.py e game.py), entao batem com o Painel.
 """
@@ -240,9 +242,91 @@ def gerar(site, game, db, saida, sep, hoje):
                              "pessoas_da_equipe", "presencas", "avisos", "faltas", "presenca_pct",
                              "dias_cheios", "plantas_floridas", "sementes_ganhas_pelo_time"], linhas, sep))
 
+    gerados.append(escrever(saida, "destaques_por_pessoa.csv",
+                            ["pessoa", "tipo", "destaque", "outros_destaques"],
+                            destaques(site, game, db, membros, tipo, stats, glob, dias_ate_hoje, dias), sep))
+
     print(f"Pronto. Dados ate {hoje}, {len(dias_ate_hoje)} dias letivos, {len(membros)} pessoas.")
     for caminho, n in gerados:
         print(f"  {caminho}  ({n} linhas)")
+
+
+# (chave, frase com {n}). A frase fala so da pessoa: nada de "mais que", "primeiro lugar" ou posicao.
+FRASES = {
+    "sequencia": "{n} dias seguidos de presença",
+    "flor": "a planta floresceu em {n}",
+    "dia_completo": "{n} dias com daily, dev e Day Closing",
+    "falas": "{n} falas registradas nas atas",
+    "relator": "escreveu {n} falas de colegas como Scrum",
+    "fala_pronta": "{n} vezes com a fala pronta antes da vez",
+    "fechamento_pronto": "{n} Day Closings prontos",
+    "cuidar": "cuidou da planta {n} vezes",
+    "colecao": "{n} itens na coleção da loja",
+}
+
+
+def destaques(site, game, db, membros, tipo, stats, glob, dias_ate_hoje, dias):
+    """Um destaque para cada pessoa. Para cada numero, o valor da pessoa e comparado com o maior
+    valor do grupo so para escolher em que ela mais se destaca; essa comparacao nunca sai no
+    arquivo. Quando da, cada pessoa recebe um destaque de um tipo diferente dos colegas."""
+    com_fala, relatadas = site._contagem_atas(db, dias)
+    jogos = {}
+    for r in db.execute("SELECT member_id, jogo, COUNT(*) AS n FROM minijogos GROUP BY member_id, jogo"):
+        jogos[(r["member_id"], r["jogo"])] = r["n"]
+    colecao = {r["member_id"]: r["n"] for r in db.execute(
+        "SELECT member_id, COUNT(*) AS n FROM compras WHERE desfeita_em IS NULL GROUP BY member_id")}
+
+    valores = {}   # {pessoa: {chave: (pontuacao_bruta, texto_do_numero)}}
+    ultimo = len(dias)
+    for m in membros:
+        mid, s, v = m["id"], stats[m["id"]], {}
+        if s["melhor_streak"] >= 2:
+            v["sequencia"] = (s["melhor_streak"], s["melhor_streak"])
+        if s["floresceu_em"]:
+            # quanto antes floresceu, maior a pontuacao (dias letivos que sobravam)
+            v["flor"] = (ultimo - dias.index(s["floresceu_em"]), f"{s['floresceu_em'][8:10]}/{s['floresceu_em'][5:7]}")
+        completos = sum(
+            1 for d in dias_ate_hoje
+            if set(game.eventos_do_dia(d)) <= glob.get(d, {}).get(mid, {}).get("eventos", set())
+        )
+        for chave, n in (("dia_completo", completos), ("falas", com_fala.get(mid, 0)),
+                         ("relator", relatadas.get(mid, 0)), ("fala_pronta", jogos.get((mid, "fala_pronta"), 0)),
+                         ("fechamento_pronto", jogos.get((mid, "fechamento_pronto"), 0)),
+                         ("cuidar", jogos.get((mid, "cuidar"), 0)), ("colecao", colecao.get(mid, 0))):
+            if n > 0:
+                v[chave] = (n, n)
+        valores[mid] = v
+
+    maior = {}
+    for v in valores.values():
+        for chave, (p, _) in v.items():
+            maior[chave] = max(maior.get(chave, 0), p)
+
+    def opcoes(mid):
+        v = valores[mid]
+        return sorted(v, key=lambda c: (-v[c][0] / maior[c], list(FRASES).index(c)))
+
+    usados, escolha = set(), {}
+    # quem tem menos opcoes escolhe antes, para todo mundo ter um destaque proprio quando possivel
+    for m in sorted(membros, key=lambda m: (len(valores[m["id"]]), m["name"].lower())):
+        ops = opcoes(m["id"])
+        if not ops:
+            continue
+        top = valores[m["id"]][ops[0]][0] / maior[ops[0]]
+        livre = next((c for c in ops if c not in usados and valores[m["id"]][c][0] / maior[c] >= 0.8 * top), ops[0])
+        escolha[m["id"]] = livre
+        usados.add(livre)
+
+    linhas = []
+    for m in sorted(membros, key=lambda m: m["name"].lower()):
+        mid = m["id"]
+        if mid not in escolha:
+            linhas.append([m["name"], tipo[mid], "chegou ao jardim", ""])
+            continue
+        frase = lambda c: FRASES[c].format(n=valores[mid][c][1])
+        outros = [frase(c) for c in opcoes(mid) if c != escolha[mid]][:2]
+        linhas.append([m["name"], tipo[mid], frase(escolha[mid]), "; ".join(outros)])
+    return linhas
 
 
 if __name__ == "__main__":
